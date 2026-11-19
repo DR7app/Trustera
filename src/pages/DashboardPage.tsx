@@ -448,7 +448,7 @@ export default function DashboardPage({ session }: { session: Session }) {
   // ── Upload modal ──────────────────────────────────────────────────────────
 
   // ── Modal state ──
-  const [signerCount, setSignerCount] = useState(0) // 0 = not yet chosen
+  const [signerCount, setSignerCount] = useState(1)
   const [_focusedSignerField, setFocusedSignerField] = useState<{ index: number; field: 'email' | 'name' } | null>(null)
   const [useOtp, setUseOtp] = useState(false)
   const [approverRows, setApproverRows] = useState<{ name: string; email: string }[]>([])
@@ -459,8 +459,10 @@ export default function DashboardPage({ session }: { session: Session }) {
 
   function resetUploadModal() {
     setSelectedFile(null)
-    setSignerRows([])
-    setSignerCount(0)
+    // 19/11/2026 (direzione: "molto semplice"): si apre gia' con un
+    // firmatario da compilare, senza la domanda "Quanti firmatari?".
+    setSignerRows([{ name: '', email: '', phone: '', countryCode: '+39', channel: 'email', mode: 'contact' }])
+    setSignerCount(1)
     setFocusedSignerField(null)
     setShowSchedulePicker(false)
     setScheduledDateTime('')
@@ -1991,135 +1993,9 @@ export default function DashboardPage({ session }: { session: Session }) {
                 }} className="hidden" />
               </div>
 
-              {/* Approvatori section */}
-              <div className="py-4 border-b border-gray-100">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <label className="text-[11px] font-normal text-gray-400 uppercase tracking-wide">Approvatori</label>
-                    <span className="text-xs font-bold text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full">{approverRows.length}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => { setShowApproverSearch(true); setApproverSearchQuery('') }}
-                    className="w-7 h-7 flex items-center justify-center rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
-                  >
-                    <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                    </svg>
-                  </button>
-                </div>
-
-                {/* Added approvers */}
-                {approverRows.length > 0 && (
-                  <div className="space-y-2 mb-3">
-                    {approverRows.map((a, i) => (
-                      <div key={i} className="flex items-center gap-2.5 bg-gray-50 rounded-xl px-3 py-2.5">
-                        <div className="w-7 h-7 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0">
-                          <span className="text-amber-700 font-bold text-[10px]">
-                            {a.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)}
-                          </span>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-800 truncate">{a.name}</p>
-                          {a.email && <p className="text-xs text-gray-400 truncate">{a.email}</p>}
-                        </div>
-                        <button type="button" onClick={() => setApproverRows(prev => prev.filter((_, idx) => idx !== i))} className="p-1 rounded-lg hover:bg-red-50 text-gray-300 hover:text-red-500 transition-colors">
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Approver search */}
-                {showApproverSearch && (
-                  <div className="border border-gray-200 rounded-xl p-3 bg-white">
-                    <div className="flex items-center gap-2 mb-2">
-                      <p className="text-xs font-semibold text-gray-500 flex-1">Aggiungi approvatore</p>
-                      <button type="button" onClick={() => setShowApproverSearch(false)} className="text-gray-400 hover:text-gray-600">
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-                      </button>
-                    </div>
-                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wider mb-1.5">Contatti DR7 Trust</p>
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <svg className="w-4 h-4 text-gray-300 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-                        </svg>
-                        <input type="text" value={approverSearchQuery} onChange={e => setApproverSearchQuery(e.target.value)} placeholder="Cerca un approvatore o creane uno" className="w-full border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm text-gray-800 focus:outline-none focus:border-green-500" />
-                      </div>
-                      <button type="button" onClick={() => {
-                        if (approverSearchQuery.trim()) {
-                          const isEmail = approverSearchQuery.includes('@')
-                          setApproverRows(prev => [...prev, { name: isEmail ? approverSearchQuery.split('@')[0] : approverSearchQuery.trim(), email: isEmail ? approverSearchQuery.trim() : '' }])
-                          setApproverSearchQuery('')
-                          setShowApproverSearch(false)
-                        }
-                      }} className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors whitespace-nowrap">NUOVO</button>
-                    </div>
-                    {approverSearchQuery.trim().length > 0 && (
-                      <div className="mt-2 max-h-36 overflow-y-auto space-y-1">
-                        {contacts
-                          .filter(c => c.name.toLowerCase().includes(approverSearchQuery.toLowerCase()) || (c.email && c.email.toLowerCase().includes(approverSearchQuery.toLowerCase())))
-                          .filter(c => !approverRows.some(a => a.name === c.name && a.email === c.email))
-                          .slice(0, 8)
-                          .map(contact => {
-                            const hasRealEmail = contact.email && !contact.email.includes('@noemail') && !/^\+?\d[\d\s]*$/.test(contact.email)
-                            return (
-                              <button key={contact.id} type="button" onClick={() => {
-                                setApproverRows(prev => [...prev, { name: contact.name, email: hasRealEmail ? contact.email : '' }])
-                                setApproverSearchQuery('')
-                                setShowApproverSearch(false)
-                              }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-50 transition-colors text-left">
-                                <div className="w-7 h-7 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0">
-                                  <span className="text-amber-700 font-bold text-[10px]">{contact.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)}</span>
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="text-sm font-medium text-gray-800 truncate">{contact.name}</p>
-                                  <p className="text-xs text-gray-400 truncate">{hasRealEmail ? contact.email : contact.phone || ''}</p>
-                                </div>
-                              </button>
-                            )
-                          })}
-                        {contacts.filter(c => c.name.toLowerCase().includes(approverSearchQuery.toLowerCase()) || (c.email && c.email.toLowerCase().includes(approverSearchQuery.toLowerCase()))).filter(c => !approverRows.some(a => a.name === c.name && a.email === c.email)).length === 0 && (
-                          <p className="text-xs text-gray-400 text-center py-2">Nessun contatto trovato. Premi NUOVO per crearne uno.</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
               {/* Firmatari section */}
               <div className="py-4">
                 <label className="block text-[13px] font-medium text-gray-500 uppercase tracking-wide mb-3">Firmatari</label>
-
-                {/* Step 1: Select number of signers */}
-                <div>
-                  <p className="text-sm text-gray-600 mb-3">Quanti firmatari?</p>
-                  <div className="flex items-center justify-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectSignerCount(signerCount - 1)}
-                      disabled={signerCount <= 1}
-                      className="w-11 h-11 rounded-full border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-xl font-medium text-gray-600 transition-all"
-                    >
-                      &minus;
-                    </button>
-                    <span className="text-2xl font-bold text-gray-800 w-8 text-center tabular-nums">{signerCount || 1}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectSignerCount((signerCount || 0) + 1)}
-                      disabled={signerCount >= 10}
-                      className="w-11 h-11 rounded-full border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-xl font-medium text-gray-600 transition-all"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
 
                 {signerCount > 0 && (
                   <div className="space-y-4">
@@ -2128,7 +2004,13 @@ export default function DashboardPage({ session }: { session: Session }) {
                     {signerRows.map((signer, i) => (
                       <div key={i} className="border border-gray-200 rounded-2xl p-4 bg-gray-50/50 space-y-3">
                         <div className="flex items-center justify-between">
-                          <p className="text-[13px] font-semibold text-gray-700">Firmatario {i + 1}</p>
+                          <p className="text-[13px] font-semibold text-gray-700">{signerRows.length > 1 ? `Firmatario ${i + 1}` : 'Chi deve firmare'}</p>
+                          {signerRows.length > 1 && (
+                            <button type="button" onClick={() => {
+                              setSignerRows(prev => prev.filter((_, idx) => idx !== i))
+                              setSignerCount(c => Math.max(1, c - 1))
+                            }} className="text-xs text-gray-400 hover:text-red-500 transition-colors">Rimuovi</button>
+                          )}
                           {signer.name && signer.mode === 'contact' && (
                             <button type="button" onClick={() => setSignerRows(prev => prev.map((r, idx) => idx === i ? { ...r, name: '', email: '', phone: '', mode: 'contact' } : r))}
                               className="text-xs text-gray-400 hover:text-red-500 transition-colors">Cambia</button>
@@ -2317,10 +2199,142 @@ export default function DashboardPage({ session }: { session: Session }) {
                         )}
                       </div>
                     ))}
+                    {signerRows.length < 10 && (
+                      <button type="button" onClick={() => handleSelectSignerCount(signerRows.length + 1)}
+                        className="w-full border border-dashed border-gray-300 hover:border-green-500 hover:text-green-700 text-gray-500 text-sm font-medium py-2.5 rounded-xl transition-colors">
+                        + Aggiungi firmatario
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
+              {/* Submit buttons */}
+              {signerCount > 0 && (
+                <div className="space-y-2 mt-2">
+                  {/* Primary: place fields and send */}
+                  <button
+                    type="submit"
+                    disabled={uploading || (!selectedFile && !editingDraftPdfUrl) || signerRows.some(s => !s.name.trim() || (s.channel === 'email' ? !s.email.trim() : !s.phone.trim()))}
+                    className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-200 disabled:text-gray-400 text-white font-semibold py-4 rounded-2xl transition-all text-[16px]"
+                  >
+                    {uploading ? (
+                      <span className="inline-flex items-center gap-2">
+                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+                        Caricamento...
+                      </span>
+                    ) : (signerRows.length > 1 ? `Posiziona le firme e invia (${signerRows.length})` : 'Posiziona la firma e invia')}
+                  </button>
+
+
+                  {/* 19/11/2026 (direzione): "molto semplice, come il nostro". Tutto
+                      quello che non serve per firmare un documento sta qui. */}
+                  <details className="mt-3 border border-gray-200 rounded-xl group">
+                    <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-gray-600 flex items-center justify-between">
+                      Opzioni avanzate
+                      <span className="text-xs text-gray-400">OTP, approvatori, bozza, invio programmato</span>
+                    </summary>
+                    <div className="px-4 pb-4 space-y-3">
+              <div className="py-4 border-b border-gray-100">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <label className="text-[11px] font-normal text-gray-400 uppercase tracking-wide">Approvatori</label>
+                    <span className="text-xs font-bold text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full">{approverRows.length}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setShowApproverSearch(true); setApproverSearchQuery('') }}
+                    className="w-7 h-7 flex items-center justify-center rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
+                  >
+                    <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                    </svg>
+                  </button>
+                </div>
+
+                {/* Added approvers */}
+                {approverRows.length > 0 && (
+                  <div className="space-y-2 mb-3">
+                    {approverRows.map((a, i) => (
+                      <div key={i} className="flex items-center gap-2.5 bg-gray-50 rounded-xl px-3 py-2.5">
+                        <div className="w-7 h-7 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0">
+                          <span className="text-amber-700 font-bold text-[10px]">
+                            {a.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)}
+                          </span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-gray-800 truncate">{a.name}</p>
+                          {a.email && <p className="text-xs text-gray-400 truncate">{a.email}</p>}
+                        </div>
+                        <button type="button" onClick={() => setApproverRows(prev => prev.filter((_, idx) => idx !== i))} className="p-1 rounded-lg hover:bg-red-50 text-gray-300 hover:text-red-500 transition-colors">
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Approver search */}
+                {showApproverSearch && (
+                  <div className="border border-gray-200 rounded-xl p-3 bg-white">
+                    <div className="flex items-center gap-2 mb-2">
+                      <p className="text-xs font-semibold text-gray-500 flex-1">Aggiungi approvatore</p>
+                      <button type="button" onClick={() => setShowApproverSearch(false)} className="text-gray-400 hover:text-gray-600">
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                      </button>
+                    </div>
+                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wider mb-1.5">Contatti DR7 Trust</p>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <svg className="w-4 h-4 text-gray-300 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+                        </svg>
+                        <input type="text" value={approverSearchQuery} onChange={e => setApproverSearchQuery(e.target.value)} placeholder="Cerca un approvatore o creane uno" className="w-full border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm text-gray-800 focus:outline-none focus:border-green-500" />
+                      </div>
+                      <button type="button" onClick={() => {
+                        if (approverSearchQuery.trim()) {
+                          const isEmail = approverSearchQuery.includes('@')
+                          setApproverRows(prev => [...prev, { name: isEmail ? approverSearchQuery.split('@')[0] : approverSearchQuery.trim(), email: isEmail ? approverSearchQuery.trim() : '' }])
+                          setApproverSearchQuery('')
+                          setShowApproverSearch(false)
+                        }
+                      }} className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors whitespace-nowrap">NUOVO</button>
+                    </div>
+                    {approverSearchQuery.trim().length > 0 && (
+                      <div className="mt-2 max-h-36 overflow-y-auto space-y-1">
+                        {contacts
+                          .filter(c => c.name.toLowerCase().includes(approverSearchQuery.toLowerCase()) || (c.email && c.email.toLowerCase().includes(approverSearchQuery.toLowerCase())))
+                          .filter(c => !approverRows.some(a => a.name === c.name && a.email === c.email))
+                          .slice(0, 8)
+                          .map(contact => {
+                            const hasRealEmail = contact.email && !contact.email.includes('@noemail') && !/^\+?\d[\d\s]*$/.test(contact.email)
+                            return (
+                              <button key={contact.id} type="button" onClick={() => {
+                                setApproverRows(prev => [...prev, { name: contact.name, email: hasRealEmail ? contact.email : '' }])
+                                setApproverSearchQuery('')
+                                setShowApproverSearch(false)
+                              }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-50 transition-colors text-left">
+                                <div className="w-7 h-7 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0">
+                                  <span className="text-amber-700 font-bold text-[10px]">{contact.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)}</span>
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-medium text-gray-800 truncate">{contact.name}</p>
+                                  <p className="text-xs text-gray-400 truncate">{hasRealEmail ? contact.email : contact.phone || ''}</p>
+                                </div>
+                              </button>
+                            )
+                          })}
+                        {contacts.filter(c => c.name.toLowerCase().includes(approverSearchQuery.toLowerCase()) || (c.email && c.email.toLowerCase().includes(approverSearchQuery.toLowerCase()))).filter(c => !approverRows.some(a => a.name === c.name && a.email === c.email)).length === 0 && (
+                          <p className="text-xs text-gray-400 text-center py-2">Nessun contatto trovato. Premi NUOVO per crearne uno.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
               {/* OTP toggle */}
               {signerCount > 0 && (
                 <div className="mt-4 border border-gray-200 rounded-xl p-4">
@@ -2371,24 +2385,6 @@ export default function DashboardPage({ session }: { session: Session }) {
                   )}
                 </div>
               )}
-
-              {/* Submit buttons */}
-              {signerCount > 0 && (
-                <div className="space-y-2 mt-2">
-                  {/* Primary: place fields and send */}
-                  <button
-                    type="submit"
-                    disabled={uploading || (!selectedFile && !editingDraftPdfUrl) || signerRows.some(s => !s.name.trim() || (s.channel === 'email' ? !s.email.trim() : !s.phone.trim()))}
-                    className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-200 disabled:text-gray-400 text-white font-semibold py-4 rounded-2xl transition-all text-[16px]"
-                  >
-                    {uploading ? (
-                      <span className="inline-flex items-center gap-2">
-                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
-                        Caricamento...
-                      </span>
-                    ) : `Posiziona Campi e Invia (${signerCount})`}
-                  </button>
-
                   {/* Send without fields */}
                   <button
                     type="button"
@@ -2442,6 +2438,8 @@ export default function DashboardPage({ session }: { session: Session }) {
                       </button>
                     </div>
                   )}
+                    </div>
+                  </details>
                 </div>
               )}
             </form>

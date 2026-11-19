@@ -126,8 +126,10 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
       window.removeEventListener('orientationchange', update)
     }
   }, [])
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({})
-  const [expandedSignerIndex, setExpandedSignerIndex] = useState<number | null>(0)
+  // 19/11/2026 (direzione: "molto semplice, come il nostro"): i campi extra
+  // sono chiusi; si vede solo chi firma e il bottone per la firma.
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({ campi: true })
+  const [expandedSignerIndex, setExpandedSignerIndex] = useState<number | null>(null)
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null)
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map())
 
@@ -231,8 +233,16 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
 
   // ── Tap to place (mobile) ──────────────────────────────────────────────────
 
+  // 19/11/2026: come nel gestionale DR7 — un clic sul documento mette la
+  // firma del firmatario attivo se non ne ha ancora una; per altre firme o
+  // altri campi si usa il bottone/la palette.
+  const firmaMancante = !fields.some(f => f.signerIndex === activeSignerIndex && f.fieldType === 'signature')
+  const tipoAlClic: FieldType | null = tapPlaceType || (firmaMancante ? 'signature' : null)
+
   function handlePageTap(e: React.MouseEvent, pageNumber: number) {
-    if (!tapPlaceType) return
+    const tipo = tipoAlClic
+    if (!tipo) return
+    e.stopPropagation()
     const pageEl = pageRefs.current.get(pageNumber)
     if (!pageEl) return
 
@@ -240,7 +250,13 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
     const xPercent = ((e.clientX - rect.left) / rect.width) * 100
     const yPercent = ((e.clientY - rect.top) / rect.height) * 100
 
-    addFieldAtPosition(tapPlaceType, pageNumber, xPercent, yPercent)
+    addFieldAtPosition(tipo, pageNumber, xPercent, yPercent)
+    // Firma messa: si passa da solo al firmatario successivo che non ne ha.
+    if (tipo === 'signature' && signers.length > 1) {
+      const prossimo = signers.findIndex((_, idx) => idx !== activeSignerIndex
+        && !fields.some(f => f.signerIndex === idx && f.fieldType === 'signature'))
+      if (prossimo >= 0) setActiveSignerIndex(prossimo)
+    }
   }
 
   // ── Drag to reposition existing field ──────────────────────────────────────
@@ -368,7 +384,11 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
         <button onClick={onCancel} className="text-sm text-gray-500 hover:text-gray-700 font-medium flex-shrink-0">
           Annulla
         </button>
-        <h2 className="hidden sm:block text-[15px] font-semibold text-gray-900 truncate">Posiziona i campi</h2>
+        <h2 className="hidden sm:block text-[15px] font-semibold text-gray-900 truncate">
+          {tipoAlClic === 'signature'
+            ? `Clicca dove deve firmare ${signers[activeSignerIndex]?.name || ''}`
+            : 'Trascina per spostare, angolo in basso a destra per ingrandire'}
+        </h2>
         <button
           onClick={handleSubmit}
           className="bg-green-600 hover:bg-green-700 text-white text-sm font-semibold px-3 sm:px-5 py-2 rounded-lg transition-colors flex-shrink-0"
@@ -454,6 +474,7 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                           {initials}
                         </span>
                         <span className="text-sm font-medium text-gray-800 flex-1 text-left uppercase truncate">{signer.name}</span>
+                        <span className="text-[11px] text-gray-400">{isExpanded ? 'chiudi' : 'altri campi'}</span>
                         <span className="text-xs font-bold px-1.5 py-0.5 rounded-full" style={{ backgroundColor: color.hex + '20', color: color.hex }}>
                           {count}
                         </span>
@@ -462,6 +483,16 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                         </svg>
                       </button>
 
+                      <div className="px-4 pb-2 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setActiveSignerIndex(i); setTapPlaceType('signature') }}
+                          className="flex-1 text-sm font-semibold text-white rounded-lg py-2 transition-opacity hover:opacity-90"
+                          style={{ backgroundColor: color.hex }}
+                        >
+                          {fields.some(f => f.signerIndex === i && f.fieldType === 'signature') ? '+ Aggiungi firma' : 'Posiziona firma'}
+                        </button>
+                      </div>
                       {/* Signer's field palette */}
                       {isExpanded && (
                         <div className="px-3 pb-2 space-y-1">
@@ -492,7 +523,7 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
           {/* Instructions */}
           <div className="mt-auto p-4 border-t border-gray-100">
             <p className="text-xs text-gray-400 leading-relaxed">
-              Trascina i campi sul documento per posizionarli. Espandi un firmatario per assegnare i campi.
+              Clicca sul documento dove deve firmare. Trascina la firma per spostarla, tira l'angolo in basso a destra per ingrandirla. Data, nome e altri campi: "altri campi" sul firmatario.
             </p>
           </div>
         </aside>
@@ -529,7 +560,7 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                 onDragOver={handlePageDragOver}
                 onDrop={e => handlePageDrop(e, pageNum)}
                 onClick={e => handlePageTap(e, pageNum)}
-                style={{ cursor: tapPlaceType ? 'crosshair' : 'default' }}
+                style={{ cursor: tipoAlClic ? 'crosshair' : 'default' }}
               >
                 <Page
                   pageNumber={pageNum}
@@ -554,6 +585,9 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                     <div
                       key={field.tempId}
                       className="absolute select-none"
+                      // 19/11/2026: un clic su un campo gia' messo non deve
+                      // aggiungere un'altra firma sotto (clic = firma).
+                      onClick={e => { e.stopPropagation(); setSelectedFieldId(field.tempId) }}
                       style={{
                         left: `${field.xPercent}%`,
                         top: `${field.yPercent}%`,
