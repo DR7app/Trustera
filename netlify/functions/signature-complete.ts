@@ -37,6 +37,25 @@ async function registraErroreFirma(richiestaId: string, descrizione: string, ip:
     }
 }
 
+/** Posto di una firma: pagina da 1, angolo in basso a sinistra in punti, scala (1 = 130 x 42 pt). */
+type PostoFirma = { p: number; x: number; y: number; s: number }
+
+/** I posti firma che DR7 scrive nel contratto (parole chiave del PDF), per ruolo. */
+function leggiPostiFirma(pdfDoc: PDFDocument): Record<string, PostoFirma[]> | null {
+    const ETICHETTA = 'dr7-firme='
+    try {
+        const k = pdfDoc.getKeywords() || ''
+        const i = k.indexOf(ETICHETTA)
+        if (i < 0) return null
+        const grezzi = JSON.parse(k.slice(i + ETICHETTA.length)) as Record<string, PostoFirma[]>
+        const ok = (q: PostoFirma) => Number.isInteger(q?.p) && [q.x, q.y, q.s].every(Number.isFinite) && q.s >= 0.3 && q.s <= 3
+        return Object.fromEntries(Object.entries(grezzi).map(([ruolo, v]) => [ruolo, (Array.isArray(v) ? v : []).filter(ok)]))
+    } catch (e) {
+        console.warn('[signature-complete] posti firma non letti dal PDF:', e)
+        return null
+    }
+}
+
 export const handler: Handler = async (event) => {
     if (event.httpMethod !== 'POST') {
         return { statusCode: 405, body: JSON.stringify({ error: 'Method not allowed' }) }
@@ -444,6 +463,15 @@ export const handler: Handler = async (event) => {
 
             const certId = `TR-${new Date().getFullYear()}-${currentHash.slice(0, 8).toUpperCase()}`
 
+            // 15/12/2026 — Contratto DR7 modello 2026: i riquadri delle firme non
+            // sono piu' sull'ultima pagina. Chi genera il PDF li scrive nelle
+            // parole chiave del documento (ruolo -> pagine e coordinate pdf-lib);
+            // senza quella riga si firma come prima, sull'ultima pagina.
+            const postiContratto = contract ? leggiPostiFirma(pdfDoc) : null
+            const postiDi = (ruolo: string) => (postiContratto?.[ruolo] || [])
+                .filter(q => pages[q.p - 1])
+                .map(q => ({ pg: pages[q.p - 1], sx: q.x, sy: q.y, scala: q.s }))
+
             // Seal dimensions — compact to fit inside contract signature boxes
             const sealW = 130
             const sealH = 42
@@ -459,11 +487,14 @@ export const handler: Handler = async (event) => {
 
             // ── FIRMA LOCATORE seal (only drawn by the first signer to complete) ──
             if (contract && isFirstSigner) {
-                const locSealX = 40  // Left side of LOCATORE column
-                const locSealY = 135 // Inside LOCATORE box, below header text
+                // Senza posti nel PDF: colonna LOCATORE dell'ultima pagina.
+                const postiLocatore = postiDi('locatore')
+                if (!postiLocatore.length) postiLocatore.push({ pg: sealPage, sx: 40, sy: 135, scala: 1 })
+                for (const { pg, sx: locSealX, sy: locSealY, scala } of postiLocatore) {
+                if (scala !== 1) pg.pushOperators(pushGraphicsState(), concatTransformationMatrix(scala, 0, 0, scala, locSealX * (1 - scala), locSealY * (1 - scala)))
 
                 // Draw seal for Ilenia Campagnola
-                sealPage.drawRectangle({
+                pg.drawRectangle({
                     x: locSealX, y: locSealY, width: sealW, height: sealH,
                     borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75,
                     color: rgb(1, 1, 1),
@@ -472,30 +503,32 @@ export const handler: Handler = async (event) => {
                 if (logoImage) {
                     const hLogoH = 9
                     const hLogoW = (logoImage.width / logoImage.height) * hLogoH
-                    sealPage.drawImage(logoImage, { x: locSealX + 4, y: locHeaderY - 1, width: hLogoW, height: hLogoH })
-                    sealPage.drawText('Verified Seal', { x: locSealX + 4 + hLogoW + 2, y: locHeaderY + 1, size: 4.5, font, color: sealLightGray })
+                    pg.drawImage(logoImage, { x: locSealX + 4, y: locHeaderY - 1, width: hLogoW, height: hLogoH })
+                    pg.drawText('Verified Seal', { x: locSealX + 4 + hLogoW + 2, y: locHeaderY + 1, size: 4.5, font, color: sealLightGray })
                 } else {
-                    sealPage.drawText('DR7 Trust  Verified Seal', { x: locSealX + 4, y: locHeaderY + 1, size: 4.5, font: fontBold, color: sealGray })
+                    pg.drawText('DR7 Trust  Verified Seal', { x: locSealX + 4, y: locHeaderY + 1, size: 4.5, font: fontBold, color: sealGray })
                 }
                 const locInfoX = locSealX + 4
                 const locInfoY = locHeaderY - 9
-                sealPage.drawText('Ilenia Campagnola', { x: locInfoX, y: locInfoY, size: 5.5, font: fontBold, color: rgb(0.1, 0.1, 0.1) })
+                pg.drawText('Ilenia Campagnola', { x: locInfoX, y: locInfoY, size: 5.5, font: fontBold, color: rgb(0.1, 0.1, 0.1) })
                 const dd = String(signedAt.getDate()).padStart(2, '0')
                 const mo = String(signedAt.getMonth() + 1).padStart(2, '0')
                 const yy = signedAt.getFullYear()
                 const hh = String(signedAt.getHours()).padStart(2, '0')
                 const mi = String(signedAt.getMinutes()).padStart(2, '0')
-                sealPage.drawText(`${dd}/${mo}/${yy} — ${hh}:${mi} CET`, { x: locInfoX, y: locInfoY - 7, size: 4, font, color: sealGray })
-                sealPage.drawText(`ID: ${certId}`, { x: locInfoX, y: locInfoY - 13, size: 3.5, font, color: sealLightGray })
+                pg.drawText(`${dd}/${mo}/${yy} — ${hh}:${mi} CET`, { x: locInfoX, y: locInfoY - 7, size: 4, font, color: sealGray })
+                pg.drawText(`ID: ${certId}`, { x: locInfoX, y: locInfoY - 13, size: 3.5, font, color: sealLightGray })
                 const locQrSize = 13
-                sealPage.drawImage(qrImage, { x: locSealX + sealW - locQrSize - 4, y: locInfoY - 3, width: locQrSize, height: locQrSize })
+                pg.drawImage(qrImage, { x: locSealX + sealW - locQrSize - 4, y: locInfoY - 3, width: locQrSize, height: locQrSize })
                 const locFooterY = locSealY
-                sealPage.drawText('Verifica ', { x: locSealX + 4, y: locFooterY + 2, size: 3, font, color: sealLightGray })
-                sealPage.drawText('AuditTrail', { x: locSealX + 4 + font.widthOfTextAtSize('Verifica ', 3), y: locFooterY + 2, size: 3, font: fontBold, color: darkGreen })
+                pg.drawText('Verifica ', { x: locSealX + 4, y: locFooterY + 2, size: 3, font, color: sealLightGray })
+                pg.drawText('AuditTrail', { x: locSealX + 4 + font.widthOfTextAtSize('Verifica ', 3), y: locFooterY + 2, size: 3, font: fontBold, color: darkGreen })
                 if (logoImage) {
                     const lH = 6
                     const lW = (logoImage.width / logoImage.height) * lH
-                    sealPage.drawImage(logoImage, { x: locSealX + sealW - lW - 4, y: locFooterY + 1, width: lW, height: lH })
+                    pg.drawImage(logoImage, { x: locSealX + sealW - lW - 4, y: locFooterY + 1, width: lW, height: lH })
+                }
+                if (scala !== 1) pg.pushOperators(popGraphicsState())
                 }
                 console.log('[signature-complete] FIRMA LOCATORE seal placed')
             }
@@ -588,6 +621,7 @@ export const handler: Handler = async (event) => {
                 }
                 if (posti.length) console.log(`[signature-complete] ${posti.length} posizioni scelte dallo staff`)
             }
+            if (!posti.length) posti.push(...postiDi(signerRole))
             if (!posti.length) posti.push({ pg: sealPage, sx: sealX, sy: sealYPos, scala: 1 })
 
             for (const { pg, sx, sy, scala } of posti) {
@@ -668,9 +702,24 @@ export const handler: Handler = async (event) => {
             const signerName = sigRequest.signer_name || 'N/A'
             const nameSize = 8
             const footerY = 15 + (signerIndex * 11) // Stack names vertically for multiple signers
+            // Modello 2026: a destra c'e' "Pagina x di 10" e il testo arriva piu'
+            // in basso. I nomi stanno al centro, tre per riga.
+            const alCentro = !!contract && !!leggiPostiFirma(pdfDoc)
 
             for (const pg of allPages) {
                 const { width: pageWidth } = pg.getSize()
+                if (alCentro) {
+                    let corpo = 6.5
+                    while (corpo > 4 && font.widthOfTextAtSize(signerName, corpo) > 100) corpo -= 0.25
+                    pg.drawText(signerName, {
+                        x: 206 + (signerIndex % 3) * 106,
+                        y: 20 - Math.floor(signerIndex / 3) * 8,
+                        size: corpo,
+                        font,
+                        color: rgb(0.3, 0.3, 0.3),
+                    })
+                    continue
+                }
                 const nameWidth = font.widthOfTextAtSize(signerName, nameSize)
                 pg.drawText(signerName, {
                     x: pageWidth - nameWidth - 30,
