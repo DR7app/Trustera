@@ -1385,8 +1385,8 @@ export default function DashboardPage({ session }: { session: Session }) {
                 <div className="flex gap-0 border-b border-gray-200 mb-4 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
                   {([
                     { key: 'tutte' as DocFilter, label: 'Tutte', count: totalSent },
-                    { key: 'in_corso' as DocFilter, label: 'In corso', count: pendingCount },
-                    { key: 'completate' as DocFilter, label: 'Completate', count: signedSentCount },
+                    { key: 'in_corso' as DocFilter, label: 'Non firmati', count: pendingCount },
+                    { key: 'completate' as DocFilter, label: 'Firmati', count: signedSentCount },
                     { key: 'bozza' as DocFilter, label: 'Bozza', count: draftCount },
                     { key: 'cestino' as DocFilter, label: 'Cestino', count: deletedCount },
                   ]).map(tab => (
