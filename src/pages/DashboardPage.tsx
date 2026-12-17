@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import toast from 'react-hot-toast'
 import type { Session } from '@supabase/supabase-js'
 import type { DocumentField } from '../types/fields'
+import type { TimbroPosato } from '../components/FieldPlacementEditor'
 
 import { PDFDocument } from 'pdf-lib'
 import { percorsoStorage } from '../utils/nomeFileSicuro'
@@ -50,6 +51,23 @@ async function convertFileToPdf(file: File): Promise<File> {
   const pdfBlob = await resp.blob()
   const pdfName = file.name.replace(/\.[^.]+$/, '.pdf')
   return new File([pdfBlob], pdfName, { type: 'application/pdf' })
+}
+
+// 17/12/2026 (direzione): il timbro di chi invia si stampa sul PDF prima
+// dell'invio, cosi' tutti i firmatari lo vedono.
+async function pdfConTimbri(urlPdf: string, timbri: TimbroPosato[]): Promise<Blob> {
+  const res = await fetch(urlPdf)
+  if (!res.ok) throw new Error('Timbro non applicato: PDF non leggibile')
+  const doc = await PDFDocument.load(await res.arrayBuffer())
+  const pagine = doc.getPages()
+  for (const t of timbri) {
+    const pg = pagine[t.pagina - 1]
+    if (!pg) continue
+    const { width, height } = pg.getSize()
+    const w = (t.widthPercent / 100) * width, h = w * (t.timbro.h / t.timbro.w)
+    pg.drawImage(await doc.embedPng(t.timbro.dataUrl), { x: (t.xPercent / 100) * width, y: height - (t.yPercent / 100) * height - h, width: w, height: h })
+  }
+  return new Blob([new Uint8Array(await doc.save()) as any], { type: 'application/pdf' })
 }
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -803,8 +821,23 @@ export default function DashboardPage({ session }: { session: Session }) {
     }
   }
 
-  async function handleFieldEditorComplete(fields: Omit<DocumentField, 'id' | 'document_id' | 'signer_id'>[]) {
+  async function handleFieldEditorComplete(fields: Omit<DocumentField, 'id' | 'document_id' | 'signer_id'>[], timbri: TimbroPosato[]) {
+    // PDF senza timbro: si rimette se l'invio non riesce, per non timbrare due volte.
+    let pdfPrima: string | null = null
     try {
+      if (timbri.length > 0) {
+        const { data: riga, error: erroreRiga } = await supabase.from('trustera_documents').select('pdf_url').eq('id', editorDocumentId).single()
+        if (erroreRiga) throw erroreRiga
+        const percorso = percorsoStorage('documents', session.user.id, `${Date.now()}_timbrato.pdf`)
+        const { error: erroreFile } = await supabase.storage.from('dr7trust').upload(percorso, await pdfConTimbri(editorPdfUrl, timbri), { contentType: 'application/pdf' })
+        if (erroreFile) throw erroreFile
+        const { error: erroreAgg } = await supabase.from('trustera_documents')
+          .update({ pdf_url: supabase.storage.from('dr7trust').getPublicUrl(percorso).data.publicUrl })
+          .eq('id', editorDocumentId)
+        if (erroreAgg) throw erroreAgg
+        pdfPrima = riga.pdf_url
+      }
+
       // Save fields
       if (fields.length > 0) {
         const res = await fetch('/.netlify/functions/dr7trust-save-fields', {
@@ -849,6 +882,7 @@ export default function DashboardPage({ session }: { session: Session }) {
       resetUploadModal()
       loadDocuments()
     } catch (error: any) {
+      if (pdfPrima) await supabase.from('trustera_documents').update({ pdf_url: pdfPrima }).eq('id', editorDocumentId)
       toast.error(error.message || 'Errore nell\'invio')
     }
   }

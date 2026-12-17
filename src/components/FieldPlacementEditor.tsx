@@ -2,6 +2,11 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import { FIELD_TYPES, SIGNER_COLORS } from '../types/fields'
 import type { FieldType, DocumentField } from '../types/fields'
+import MioTimbro from './MioTimbro'
+import type { TimbroPronto } from '../utils/timbroPersonale'
+
+/** Timbro di chi invia, messo sul documento: misure in % della pagina. */
+export interface TimbroPosato { timbro: TimbroPronto; pagina: number; xPercent: number; yPercent: number; widthPercent: number }
 
 pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
 
@@ -13,7 +18,7 @@ interface SignerInfo {
 interface FieldPlacementEditorProps {
   pdfUrl: string
   signers: SignerInfo[]
-  onComplete: (fields: Omit<DocumentField, 'id' | 'document_id' | 'signer_id'>[]) => void
+  onComplete: (fields: Omit<DocumentField, 'id' | 'document_id' | 'signer_id'>[], timbri: TimbroPosato[]) => void | Promise<void>
   onCancel: () => void
 }
 
@@ -101,6 +106,12 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
   const [fields, setFields] = useState<PlacedField[]>([])
   const [activeSignerIndex, setActiveSignerIndex] = useState(0)
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null)
+  // 17/12/2026 (direzione): chi invia puo' mettere il proprio timbro.
+  const [mostraTimbro, setMostraTimbro] = useState(false)
+  const [timbroInMano, setTimbroInMano] = useState<TimbroPronto | null>(null)
+  const [timbri, setTimbri] = useState<TimbroPosato[]>([])
+  const [invio, setInvio] = useState(false)
+  const presaTimbro = useRef<{ k: number; dx: number; dy: number } | null>(null)
   const [pdfLoading, setPdfLoading] = useState(true)
   const [showMobilePalette, setShowMobilePalette] = useState(false)
   const [tapPlaceType, setTapPlaceType] = useState<FieldType | null>(null)
@@ -239,7 +250,35 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
   const firmaMancante = !fields.some(f => f.signerIndex === activeSignerIndex && f.fieldType === 'signature')
   const tipoAlClic: FieldType | null = tapPlaceType || (firmaMancante ? 'signature' : null)
 
+  /** Tiene il timbro dentro la pagina (altezza calcolata dalle proporzioni). */
+  function dentroPagina(t: TimbroPosato): TimbroPosato {
+    const r = pageRefs.current.get(t.pagina)?.getBoundingClientRect()
+    if (!r) return t
+    const rapporto = (t.timbro.h / t.timbro.w) * (r.width / r.height)
+    const widthPercent = Math.min(Math.max(5, t.widthPercent), 100, 100 / rapporto)
+    return {
+      ...t,
+      widthPercent,
+      xPercent: Math.max(0, Math.min(100 - widthPercent, t.xPercent)),
+      yPercent: Math.max(0, Math.min(100 - widthPercent * rapporto, t.yPercent)),
+    }
+  }
+  const cambiaTimbro = (k: number, cosa: (t: TimbroPosato) => Partial<TimbroPosato>) =>
+    setTimbri(prev => prev.map((t, i) => i === k ? dentroPagina({ ...t, ...cosa(t) }) : t))
+  const puntoPagina = (e: { clientX: number; clientY: number }, pagina: number) => {
+    const r = pageRefs.current.get(pagina)!.getBoundingClientRect()
+    return { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 }
+  }
+
   function handlePageTap(e: React.MouseEvent, pageNumber: number) {
+    if (timbroInMano) {
+      e.stopPropagation()
+      const { x, y } = puntoPagina(e, pageNumber)
+      const largo = 17 * Math.min(1, (timbroInMano.w / timbroInMano.h) * 1.25)
+      setTimbri(prev => [...prev, dentroPagina({ timbro: timbroInMano, pagina: pageNumber, xPercent: x - largo / 2, yPercent: y - 3, widthPercent: largo })])
+      setTimbroInMano(null)
+      return
+    }
     const tipo = tipoAlClic
     if (!tipo) return
     e.stopPropagation()
@@ -331,7 +370,8 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
 
   // ── Submit ─────────────────────────────────────────────────────────────────
 
-  function handleSubmit() {
+  async function handleSubmit() {
+    if (invio) return
     const output = fields.map((f, i) => ({
       signer_index: f.signerIndex,
       field_type: f.fieldType,
@@ -349,7 +389,8 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
       font_style: f.fontStyle,
       sort_order: i,
     }))
-    onComplete(output as any)
+    setInvio(true)
+    try { await onComplete(output as any, timbri) } finally { setInvio(false) }
   }
 
   function updateField(fieldId: string, updates: Partial<PlacedField>) {
@@ -368,6 +409,7 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
       if (e.key === 'Escape') {
         setSelectedFieldId(null)
         setTapPlaceType(null)
+        setTimbroInMano(null)
       }
     }
     window.addEventListener('keydown', handleKey)
@@ -385,18 +427,34 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
           Annulla
         </button>
         <h2 className="hidden sm:block text-[15px] font-semibold text-gray-900 truncate">
-          {tipoAlClic === 'signature'
+          {timbroInMano ? 'Clicca dove mettere il timbro' : tipoAlClic === 'signature'
             ? `Clicca dove deve firmare ${signers[activeSignerIndex]?.name || ''}`
             : 'Trascina per spostare, angolo in basso a destra per ingrandire'}
         </h2>
         <button
+          type="button"
+          onClick={() => setMostraTimbro(true)}
+          className="ml-auto border border-gray-300 text-gray-700 hover:bg-gray-50 text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg transition-colors flex-shrink-0"
+        >
+          + Il mio timbro{timbri.length > 0 && ` (${timbri.length})`}
+        </button>
+        <button
           onClick={handleSubmit}
-          className="bg-green-600 hover:bg-green-700 text-white text-sm font-semibold px-3 sm:px-5 py-2 rounded-lg transition-colors flex-shrink-0"
+          disabled={invio}
+          className="disabled:opacity-60 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold px-3 sm:px-5 py-2 rounded-lg transition-colors flex-shrink-0"
         >
           <span className="sm:hidden">Invia ({fields.length})</span>
           <span className="hidden sm:inline">Invia per Firma ({fields.length})</span>
         </button>
       </div>
+
+      {mostraTimbro && (
+        <MioTimbro
+          etichettaSalva="Metti sul documento"
+          onChiudi={() => setMostraTimbro(false)}
+          onSalvato={t => { setTimbroInMano(t); setMostraTimbro(false) }}
+        />
+      )}
 
       <div className="flex flex-1 overflow-hidden">
 
@@ -560,7 +618,7 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                 onDragOver={handlePageDragOver}
                 onDrop={e => handlePageDrop(e, pageNum)}
                 onClick={e => handlePageTap(e, pageNum)}
-                style={{ cursor: tipoAlClic ? 'crosshair' : 'default' }}
+                style={{ cursor: timbroInMano || tipoAlClic ? 'crosshair' : 'default' }}
               >
                 <Page
                   pageNumber={pageNum}
@@ -573,6 +631,36 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                 <div className="absolute bottom-2 right-3 bg-black/50 text-white text-xs px-2 py-0.5 rounded-full">
                   {pageNum} / {numPages}
                 </div>
+
+                {/* Timbri di chi invia */}
+                {timbri.map((t, k) => t.pagina === pageNum && (
+                  <div
+                    key={`timbro-${k}`}
+                    className="absolute select-none touch-none cursor-move border border-dashed border-gray-400"
+                    style={{ left: `${t.xPercent}%`, top: `${t.yPercent}%`, width: `${t.widthPercent}%`, aspectRatio: `${t.timbro.w} / ${t.timbro.h}`, zIndex: 6 }}
+                    onClick={e => e.stopPropagation()}
+                    onPointerDown={e => {
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                      const q = puntoPagina(e, pageNum)
+                      presaTimbro.current = { k, dx: q.x - t.xPercent, dy: q.y - t.yPercent }
+                    }}
+                    onPointerMove={e => {
+                      const presa = presaTimbro.current
+                      if (presa?.k !== k) return
+                      const q = puntoPagina(e, pageNum)
+                      cambiaTimbro(k, () => ({ xPercent: q.x - presa.dx, yPercent: q.y - presa.dy }))
+                    }}
+                    onPointerUp={() => { presaTimbro.current = null }}
+                    onPointerCancel={() => { presaTimbro.current = null }}
+                  >
+                    <img src={t.timbro.dataUrl} alt="Timbro" draggable={false} className="w-full h-full pointer-events-none" />
+                    <div className="absolute top-full left-0 mt-1 flex items-center gap-1 rounded-full bg-gray-900 px-1.5 py-0.5 text-white" onPointerDown={e => e.stopPropagation()}>
+                      <button type="button" aria-label="Rimpicciolisci timbro" onClick={() => cambiaTimbro(k, v => ({ widthPercent: v.widthPercent - 2 }))} className="w-6 h-6 rounded-full hover:bg-gray-700">-</button>
+                      <button type="button" aria-label="Ingrandisci timbro" onClick={() => cambiaTimbro(k, v => ({ widthPercent: v.widthPercent + 2 }))} className="w-6 h-6 rounded-full hover:bg-gray-700">+</button>
+                      <button type="button" aria-label="Togli timbro" onClick={() => setTimbri(prev => prev.filter((_, i) => i !== k))} className="w-6 h-6 rounded-full hover:bg-red-600">×</button>
+                    </div>
+                  </div>
+                ))}
 
                 {/* Placed fields on this page */}
                 {fields.filter(f => f.pageNumber === pageNum).map(field => {
