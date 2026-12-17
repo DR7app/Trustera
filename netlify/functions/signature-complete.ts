@@ -443,7 +443,7 @@ export const handler: Handler = async (event) => {
         // FIRMA LOCATORE gets a seal too (Ilenia Campagnola), same format as guidatore
         {
             const verifyUrl = `https://dr7trust.com/verify/${currentHash}`
-            const qrPng = await QRCode.toBuffer(verifyUrl, { type: 'png', width: 300, margin: 1 })
+            const qrPng = await QRCode.toBuffer(verifyUrl, { type: 'png', width: 300, margin: 1, color: { dark: '#000000ff', light: '#ffffff00' } })
             const qrImage = await pdfDoc.embedPng(qrPng)
 
             // Embed DR7 Trust logo
@@ -494,11 +494,7 @@ export const handler: Handler = async (event) => {
                 if (scala !== 1) pg.pushOperators(pushGraphicsState(), concatTransformationMatrix(scala, 0, 0, scala, locSealX * (1 - scala), locSealY * (1 - scala)))
 
                 // Draw seal for Ilenia Campagnola
-                pg.drawRectangle({
-                    x: locSealX, y: locSealY, width: sealW, height: sealH,
-                    borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75,
-                    color: rgb(1, 1, 1),
-                })
+                // 17/12/2026 (direzione): sigillo senza sfondo ne' cornice, come un PNG trasparente.
                 const locHeaderY = locSealY + sealH - 12
                 if (logoImage) {
                     const hLogoH = 9
@@ -630,12 +626,7 @@ export const handler: Handler = async (event) => {
                 if (scala !== 1) {
                     pg.pushOperators(pushGraphicsState(), concatTransformationMatrix(scala, 0, 0, scala, sx * (1 - scala), sy * (1 - scala)))
                 }
-                // Outer rectangle
-                pg.drawRectangle({
-                    x: sx, y: sy, width: sealW, height: sealH,
-                    borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75,
-                    color: rgb(1, 1, 1),
-                })
+                // 17/12/2026 (direzione): sigillo senza sfondo ne' cornice, come un PNG trasparente.
 
                 // Header: logo + "Verified Seal"
                 const headerY = sy + sealH - 12

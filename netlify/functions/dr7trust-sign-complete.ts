@@ -220,7 +220,7 @@ async function buildSignedPdf(
 
   // ── DR7 Trust Verified Seal on last page ──────────────────────────────────
   const verifyUrl = `https://dr7trust.com/verify/${originalHash}`
-  const qrPng = await QRCode.toBuffer(verifyUrl, { type: 'png', width: 300, margin: 1 })
+  const qrPng = await QRCode.toBuffer(verifyUrl, { type: 'png', width: 300, margin: 1, color: { dark: '#000000ff', light: '#ffffff00' } })
   const qrImage = await pdfDoc.embedPng(qrPng)
 
   // Embed DR7 Trust logo (PNG with transparency) + icon
@@ -272,11 +272,7 @@ async function buildSignedPdf(
     sh: number,
   ) {
     const scale = sw / 130
-    page.drawRectangle({
-      x: sx, y: sy, width: sw, height: sh,
-      borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75,
-      color: rgb(1, 1, 1),
-    })
+    // 17/12/2026 (direzione): sigillo senza sfondo ne' cornice, come un PNG trasparente.
 
     const headerY = sy + sh - 12 * scale
     if (logoImage) {
@@ -319,10 +315,7 @@ async function buildSignedPdf(
       const locSealX = 40
       const locSealY = 135
 
-      lastPage.drawRectangle({
-        x: locSealX, y: locSealY, width: sealW, height: sealH,
-        borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75, color: rgb(1, 1, 1),
-      })
+      // 17/12/2026 (direzione): sigillo senza sfondo ne' cornice, come un PNG trasparente.
       const locHeaderY = locSealY + sealH - 12
       if (logoImage) {
         const hLogoH = 9
