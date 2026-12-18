@@ -178,7 +178,33 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
     startFieldX: number
     startFieldY: number
     pageEl: HTMLDivElement
+    // 18/12/2026 (direzione): la maniglia in basso a destra ridimensiona davvero.
+    resize?: { startW: number; startH: number }
   } | null>(null)
+
+  /** 18/12/2026 (direzione): -/+ sui campi firma come sul timbro; stesse proporzioni, sempre dentro la pagina. */
+  function scalaCampo(fieldId: string, fattore: number) {
+    setFields(prev => prev.map(f => {
+      if (f.tempId !== fieldId) return f
+      const max = Math.min((100 - f.xPercent) / f.widthPercent, (100 - f.yPercent) / f.heightPercent)
+      const k = Math.min(Math.max(fattore, 3 / f.widthPercent, 1.5 / f.heightPercent), max)
+      return { ...f, widthPercent: f.widthPercent * k, heightPercent: f.heightPercent * k }
+    }))
+  }
+
+  function handleResizeDown(e: React.MouseEvent | React.TouchEvent, field: PlacedField, pageNumber: number) {
+    e.stopPropagation()
+    e.preventDefault()
+    const pageEl = pageRefs.current.get(pageNumber)
+    if (!pageEl) return
+    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX
+    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY
+    dragRef.current = {
+      fieldId: field.tempId, startX: clientX, startY: clientY,
+      startFieldX: field.xPercent, startFieldY: field.yPercent, pageEl,
+      resize: { startW: field.widthPercent, startH: field.heightPercent },
+    }
+  }
 
   function onDocumentLoadSuccess({ numPages: n }: { numPages: number }) {
     setNumPages(n)
@@ -330,13 +356,20 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
       const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX
       const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY
 
-      const { fieldId, startX, startY, startFieldX, startFieldY, pageEl } = dragRef.current
+      const { fieldId, startX, startY, startFieldX, startFieldY, pageEl, resize } = dragRef.current
       const rect = pageEl.getBoundingClientRect()
       const dx = ((clientX - startX) / rect.width) * 100
       const dy = ((clientY - startY) / rect.height) * 100
 
       setFields(prev => prev.map(f => {
         if (f.tempId !== fieldId) return f
+        if (resize) {
+          return {
+            ...f,
+            widthPercent: Math.max(3, Math.min(100 - f.xPercent, resize.startW + dx)),
+            heightPercent: Math.max(1.5, Math.min(100 - f.yPercent, resize.startH + dy)),
+          }
+        }
         return {
           ...f,
           xPercent: Math.max(0, Math.min(100 - f.widthPercent, startFieldX + dx)),
@@ -692,6 +725,11 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                           </div>
                           <span className="text-[11px] font-medium text-white truncate max-w-[100px]">{signerName.toUpperCase()}</span>
                           <div className="w-px h-4 bg-gray-600 mx-0.5" />
+                          <button type="button" aria-label="Rimpicciolisci" title="Rimpicciolisci" onClick={e => { e.stopPropagation(); scalaCampo(field.tempId, 1 / 1.1) }}
+                            className="w-6 h-6 flex items-center justify-center text-white hover:bg-gray-700 rounded-full transition-colors">-</button>
+                          <button type="button" aria-label="Ingrandisci" title="Ingrandisci" onClick={e => { e.stopPropagation(); scalaCampo(field.tempId, 1.1) }}
+                            className="w-6 h-6 flex items-center justify-center text-white hover:bg-gray-700 rounded-full transition-colors">+</button>
+                          <div className="w-px h-4 bg-gray-600 mx-0.5" />
                           <button onClick={e => { e.stopPropagation(); setEditingFieldId(field.tempId) }}
                             className="w-6 h-6 flex items-center justify-center text-white hover:bg-gray-700 rounded transition-colors" title="Modifica">
                             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" /></svg>
@@ -705,17 +743,21 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
 
                       {/* Resize handle bottom-right when selected */}
                       {isSelected && (
-                        <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-white border-2 rounded-full cursor-se-resize" style={{ borderColor: color.hex, zIndex: 20 }} />
+                        <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-white border-2 rounded-full cursor-se-resize" style={{ borderColor: color.hex, zIndex: 20 }}
+                          onMouseDown={e => handleResizeDown(e, field, pageNum)}
+                          onTouchStart={e => handleResizeDown(e, field, pageNum)}
+                          onClick={e => e.stopPropagation()} />
                       )}
 
                       {/* Field box */}
                       <div
                         className={`w-full h-full rounded cursor-grab ${isSelected ? 'shadow-md' : ''}`}
                         style={isSignature ? {
-                          backgroundColor: '#ffffff',
-                          border: '1px solid #d1d5db',
+                          // 18/12/2026 (direzione): firma senza sfondo, solo nome e "Certificato da".
+                          backgroundColor: 'transparent',
+                          border: isSelected ? `1px dashed ${color.hex}` : '1px dashed transparent',
                           borderRadius: '6px',
-                          boxShadow: isSelected ? `0 0 0 1px ${color.hex}` : undefined,
+                          containerType: 'size',
                         } : {
                           backgroundColor: color.hex + '12',
                           border: `1px dashed ${color.hex}80`,
@@ -731,7 +773,9 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                           <div className="w-full h-full flex flex-col items-center justify-center px-2 overflow-hidden">
                             <span className="text-gray-800 truncate w-full text-center" style={{
                               fontFamily: getFontCss(field.fontStyle),
-                              fontSize: `${Math.min(field.fontSize || 22, 20)}px`,
+                              // Il testo segue la grandezza del riquadro (-/+ o maniglia).
+                              fontSize: `min(${Math.min(field.fontSize || 22, 20)}px * 4, 42cqh, 11cqw)`,
+                              lineHeight: 1.1,
                               fontStyle: field.fieldType === 'initials' ? 'italic' : 'italic',
                               fontWeight: 500,
                             }}>
@@ -739,9 +783,9 @@ export default function FieldPlacementEditor({ pdfUrl, signers, onComplete, onCa
                                 ? signerInitials
                                 : (field.defaultValue || signerName).toUpperCase()}
                             </span>
-                            <span className="text-[7px] text-gray-400 flex items-center gap-0.5 mt-0.5">
-                              <svg className="w-2 h-2" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-                              Certificato da <img src="/dr7trust-logo.png" alt="DR7 Trust" className="inline h-[8px] ml-0.5" />
+                            <span className="text-gray-500 flex items-center gap-0.5 mt-0.5 whitespace-nowrap" style={{ fontSize: 'min(15cqh, 5cqw)' }}>
+                              <svg style={{ width: '1em', height: '1em' }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+                              Certificato da <img src="/dr7trust-logo.png" alt="DR7 Trust" className="inline ml-0.5" style={{ height: '1.15em' }} />
                             </span>
                           </div>
                         ) : (

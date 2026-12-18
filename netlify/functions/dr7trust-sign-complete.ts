@@ -208,7 +208,7 @@ async function buildSignedPdf(
       } else if (entry.field_type === 'signature' || entry.field_type === 'initials') {
         const textValue = typeof entry.value === 'string' && entry.value ? entry.value : signers[0]?.name || ''
         if (entry.field_type === 'initials') {
-          page.drawRectangle({ x, y, width: fieldW, height: fieldH, borderColor: rgb(0.09, 0.55, 0.27), borderWidth: 0.75, color: rgb(1, 1, 1) })
+          // 18/12/2026 (direzione): sigla senza sfondo ne' cornice, come il sigillo.
           page.drawText(textValue, { x: x + 4, y: y + fieldH / 2 - 4, size: 11, font: boldFont, color: rgb(0.1, 0.1, 0.1) })
         }
         // Signature fields: the Verified Seal will be drawn on last page (below)
@@ -362,8 +362,10 @@ async function buildSignedPdf(
       const page = allPages[pageIndex]
       const { width: pw, height: ph } = page.getSize()
 
-      const sw = Math.max(90, (entry.width_percent / 100) * pw)
-      const sh = Math.max(28, (entry.height_percent / 100) * ph)
+      // 18/12/2026 (direzione): il riquadro si ridimensiona nell'editor (-/+), il sigillo lo segue.
+      // Altezza minima perche' le righe del sigillo non si sovrappongano.
+      const sw = Math.max(60, (entry.width_percent / 100) * pw)
+      const sh = Math.max(36 * (sw / 130), (entry.height_percent / 100) * ph)
       const sx = (entry.x_percent / 100) * pw
       const sy = ph - (entry.y_percent / 100) * ph - sh
 
